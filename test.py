@@ -16,6 +16,7 @@ import pandas as pd
 from config import load_config, parse_config_arg, setup_logging
 from data import load_parquet
 from models import get_model
+from reproducibility import compare_runs, compare_to_baseline
 
 log = logging.getLogger("test")
 
@@ -25,7 +26,8 @@ def classify(df: pd.DataFrame, model, text_col: str, id_col: str | None) -> pd.D
     for idx, text in df[text_col].items():
         row_id = df.at[idx, id_col] if id_col else idx
         if not isinstance(text, str) or not text.strip():
-            rows.append({"id": row_id, "model": model.name, "label": None, "confidence": None,
+            rows.append({"id": row_id, "model": model.name, "model_version": model.version,
+                         "label": None, "confidence": None,
                          "probabilities": None, "error": "empty text", "latency_s": 0.0})
             continue
 
@@ -39,6 +41,7 @@ def classify(df: pd.DataFrame, model, text_col: str, id_col: str | None) -> pd.D
         rows.append({
             "id": row_id,
             "model": model.name,
+            "model_version": model.version,   # e.g. jaredpalmer/kev-9b@v1.0
             "label": out.get("label"),
             "confidence": out.get("confidence"),
             # full distribution over labels, as JSON, so ambiguous reports can be reviewed
@@ -65,15 +68,18 @@ def main(argv=None) -> int:
     for name in t["models"]:
         log.info("Loading model: %s", name)
         model = get_model(name, cfg)
-        log.info("Classifying %d rows with %s", len(df), name)
-        res = classify(df, model, d["text_column"], d["id_column"])
-        log.info("%s: %d predictions, %d errors", name, len(res), res["error"].notna().sum())
-        results.append(res)
+        for run in range(t["n_runs"]):
+            log.info("Classifying %d rows with %s (run %d of %d)", len(df), name, run + 1, t["n_runs"])
+            res = classify(df, model, d["text_column"], d["id_column"])
+            res.insert(2, "run", run)
+            log.info("%s run %d: %d predictions, %d errors", name, run + 1, len(res), res["error"].notna().sum())
+            results.append(res)
 
     out = pd.concat(results, ignore_index=True)
+    first = out[out["run"] == 0]
 
-    # Wide view: one column per model for easy side-by-side comparison
-    wide = out.pivot(index="id", columns="model", values="label").add_prefix("label_")
+    # Wide view (first run): one column per model for easy side-by-side comparison
+    wide = first.pivot(index="id", columns="model", values="label").add_prefix("label_")
 
     out_path = Path(t["output"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -81,8 +87,27 @@ def main(argv=None) -> int:
     wide.to_csv(out_path.with_name(out_path.stem + "_wide.csv"))
     log.info("Wrote %s", out_path)
 
-    print("\nLabel distribution by model:")
-    print(out.groupby(["model", "label"], dropna=False).size().unstack(0, fill_value=0))
+    print("\nLabel distribution by model (run 1):")
+    print(first.groupby(["model", "label"], dropna=False).size().unstack(0, fill_value=0))
+
+    # Within-session reproducibility: same narratives, several runs
+    if t["n_runs"] > 1:
+        detail, summary = compare_runs(out)
+        detail_path = out_path.with_name(out_path.stem + "_reproducibility.csv")
+        detail.to_csv(detail_path, index=False)
+        print(f"\nReproducibility across {t['n_runs']} runs (details: {detail_path}):")
+        print(summary.to_string())
+
+    # Across-session reproducibility: compare with an earlier predictions file
+    if t["baseline"]:
+        baseline = pd.read_csv(t["baseline"])
+        detail, summary, coverage = compare_to_baseline(out, baseline)
+        detail_path = out_path.with_name(out_path.stem + "_vs_baseline.csv")
+        detail.to_csv(detail_path, index=False)
+        print(f"\nCompared with baseline {t['baseline']} (details: {detail_path}):")
+        print(f"  narratives in both: {coverage['shared']}, only in this run: {coverage['only_in_current']}, "
+              f"only in baseline: {coverage['only_in_baseline']}")
+        print(summary.to_string())
     return 0
 
 

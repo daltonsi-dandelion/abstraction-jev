@@ -1,0 +1,53 @@
+{
+  "title": "Kev 9B Silver - Jev RFE Project TEST",
+  "description": "Read the echo report and check the model's answer. REASON: the primary reason this echocardiogram was ordered. Mark predicted_reason correct or incorrect. If it is incorrect, choose the correct reason in correct_reason (leave it blank when the prediction is correct). Reasons: chest_pain = Chest pain, angina, or suspected myocardial ischemia; dyspnea = Shortness of breath, dyspnea, or reduced exercise tolerance; heart_failure = Heart failure, cardiomyopathy, edema, or assessment of LV function / ejection fraction; valvular = Heart murmur or known or suspected valve disease; arrhythmia = Atrial fibrillation, palpitations, or another arrhythmia; syncope = Syncope, presyncope, or dizziness; stroke_embolic = Stroke, TIA, or search for a cardiac source of embolism; endocarditis = Fever, bacteremia, or suspected endocarditis; pericardial = Pericardial effusion, pericarditis, or tamponade; hypertension = Hypertension or hypertensive heart disease; preoperative = Pre-operative or pre-procedure evaluation; follow_up = Routine follow-up of a known cardiac condition; other = A reason that is stated but fits none of the other options; not_stated = The report does not say why the echocardiogram was ordered.",
+  "order": null,
+  "s3_bucket": "data-team-shared",
+  "s3_labelling_prefix": "abstraction/dandelion/jev_rfe/kev_9b_silver/ann/",
+  "input_file": "kev_9b_silver_20261201_163944_UTC.csv",
+  "output_file": "kev_9b_silver_completed_20261201_163944_UTC.csv",
+  "text_column": "DOCUMENT_TEXT",
+  "additional_columns": [
+    "DH_DOCUMENT_ID",
+    "DOCUMENT_TEXT",
+    "predicted_reason"
+  ],
+  "display_columns": [
+    "DH_DOCUMENT_ID",
+    "predicted_reason"
+  ],
+  "label_definitions": [
+    {
+      "name": "predicted_reason_correct",
+      "widget_type": "dropdown",
+      "options": [
+        "correct",
+        "incorrect"
+      ],
+      "allow_other": false
+    },
+    {
+      "name": "correct_reason",
+      "widget_type": "dropdown",
+      "options": [
+        "chest_pain",
+        "dyspnea",
+        "heart_failure",
+        "valvular",
+        "arrhythmia",
+        "syncope",
+        "stroke_embolic",
+        "endocarditis",
+        "pericardial",
+        "hypertension",
+        "preoperative",
+        "follow_up",
+        "other",
+        "not_stated"
+      ],
+      "allow_other": false
+    }
+  ],
+  "autofill_rules": [],
+  "underline_terms": []
+}

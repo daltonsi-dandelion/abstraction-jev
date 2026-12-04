@@ -45,6 +45,7 @@ def _add_repo_to_path(env_var: str, default_name: str) -> Path:
 
 class BaseClassifier:
     name = "base"
+    version = None  # which checkpoint/model ID produced the predictions, recorded in the output
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -84,7 +85,11 @@ class KevClassifier(BaseClassifier):
                 "  cd ../kev && uv run --extra serve python -m kev.serve "
                 "--run jaredpalmer/kev-4b --port 8009"
             ) from e
-        log.info("Connected to kev at %s", self.base_url)
+        # Record which checkpoint is loaded (e.g. jaredpalmer/kev-9b@v1.0) and its precision
+        info = ((r.json() or {}).get("models") or [{}])[0]
+        self.version = info.get("run")
+        log.info("Connected to kev at %s: %s (%s, %s)", self.base_url, self.version,
+                 info.get("dtype"), info.get("device"))
 
     def predict(self, text: str) -> dict:
         payload = {

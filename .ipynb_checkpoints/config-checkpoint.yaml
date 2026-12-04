@@ -1,0 +1,80 @@
+# Echo indication classification workflow config
+# Run with: python main.py --config config.yaml
+
+# What to run: "test" (classification suite via test.py) or "preview" (load + print head)
+mode: test
+
+data:
+  s3_uri: s3://my-bucket/echo/narratives.parquet
+  text_column: narrative      # column holding the echo narrative text
+  id_column: null             # optional ID column carried through to output
+  aws_profile: null           # optional AWS profile name
+
+# The classification question asked of every narrative.
+# Label names are what end up in the output; descriptions are shown to the model.
+task:
+  instructions: >-
+    Based on this echocardiogram report, what was the primary reason the
+    echocardiogram was ordered?
+  labels:
+    chest_pain: Chest pain, angina, or suspected myocardial ischemia
+    dyspnea: Shortness of breath, dyspnea, or reduced exercise tolerance
+    heart_failure: Heart failure, cardiomyopathy, edema, or assessment of LV function / ejection fraction
+    valvular: Heart murmur or known or suspected valve disease
+    arrhythmia: Atrial fibrillation, palpitations, or another arrhythmia
+    syncope: Syncope, presyncope, or dizziness
+    stroke_embolic: Stroke, TIA, or search for a cardiac source of embolism
+    endocarditis: Fever, bacteremia, or suspected endocarditis
+    pericardial: Pericardial effusion, pericarditis, or tamponade
+    hypertension: Hypertension or hypertensive heart disease
+    preoperative: Pre-operative or pre-procedure evaluation
+    follow_up: Routine follow-up of a known cardiac condition
+    other: A reason that is stated but fits none of the other options
+    not_stated: The report does not say why the echocardiogram was ordered
+
+test:
+  models: [kev, laya]         # any of: kev, laya
+  limit: null                 # only classify the first N rows (null = all)
+  output: results/predictions.csv
+  # Reproducibility checks
+  n_runs: 1                   # >1 classifies every narrative this many times and reports agreement
+  baseline: null              # earlier predictions CSV to compare against, e.g. results/predictions_run1.csv
+
+# kev runs as a local server from the adjacent repo; start it before running:
+#   cd ../kev && uv sync --extra serve
+#   uv run --extra serve python -m kev.serve --run jaredpalmer/kev-4b --port 8009
+kev:
+  base_url: http://127.0.0.1:8009
+  model: kev-latest
+  api_key: null               # only if the server sets KEV_API_KEY (or set KEV_API_KEY in your env)
+  timeout_s: 60
+
+# Open model weights (used by setup_kev.sh and weights_sync.sh).
+# First run: kev downloads from Hugging Face, then the weights are stored here.
+# Later runs (new instance, restarted space, no internet): restored from here.
+weights:
+  s3_uri: null                # e.g. s3://my-research-bucket/model-weights
+  local_dir: auto             # auto = ~/SageMaker/hf-cache on a notebook instance,
+                              #        ~/.cache/huggingface in Studio or elsewhere
+
+# Manual-annotation tasks for the labelling widget (make_annotation_task.py).
+# Title / config name: "[Model Family] [Model Size] [Evaluation Level] - Jev RFE Project"
+annotation:
+  predictions: results/predictions_g6e_4xlarge_nov30.csv   # suite output with columns id, model, label
+  model: kev                    # which model's rows to use
+  model_family: Kev
+  model_size: 9B              # e.g. 9B; null = read from model_version (one task per kev checkpoint)
+  evaluation_level: Silver      # Bronze / Silver: review the prediction. Gold: blind labelling
+  project_name: Jev RFE Project TEST
+  documents_s3_uri: s3://data-team-shared/jev-research-beta/echo-report-sample/echo_sample_11_11_2026.parquet
+  document_id_column: DH_DOCUMENT_ID     # joined to the predictions' id
+  document_text_column: DOCUMENT_TEXT
+  s3_bucket: data-team-shared
+  config_prefix: abstraction/abstraction_labeling_configs/
+  labelling_prefix: abstraction/dandelion/jev_rfe/kev_9b_silver/ann/        # where the widget reads/writes rows; null = abstraction/dandelion/jev_rfe/kev_9b_silver/ann/
+  shuffle_seed: null            # a number to shuffle document order (same order every time)
+  overwrite: true              # refuse to replace an existing config with the same name
+  dry_run: false                # true = write to ./annotation_tasks/ instead of S3, to check first
+
+logging:
+  verbose: false

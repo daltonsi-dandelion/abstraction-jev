@@ -13,9 +13,9 @@ VALID_MODELS = {"kev", "laya"}
 DEFAULTS = {
     "mode": "test",
     "data": {
-        "s3_uri": "s3://data-team-shared/jev-research-beta/echo-report-sample/echo_sample_11_11_2026.parquet",  # placeholder
-        "text_column": "DOCUMENT_TEXT",
-        "id_column": "DH_DOCUMENT_ID",
+        "s3_uri": "s3://my-research-bucket/echo/sample_narratives.parquet",  # placeholder
+        "text_column": "narrative",
+        "id_column": "echo_id",
         "aws_profile": None,  # None = SageMaker execution role / default credentials
     },
     "task": {
@@ -44,12 +44,37 @@ DEFAULTS = {
         "models": ["kev"],  # laya is still a stub
         "limit": 20,        # small sample for a quick test run; None = all rows
         "output": "results/test_predictions.csv",
+        "n_runs": 1,        # >1 classifies every narrative this many times and reports agreement
+        "baseline": None,   # path to an earlier predictions CSV to compare against
     },
     "kev": {
         "base_url": "http://127.0.0.1:8009",
         "model": "kev-latest",
         "api_key": None,
         "timeout_s": 60,
+    },
+    # Used by setup_kev.sh / weights_sync.sh, not by the Python suite
+    "weights": {
+        "s3_uri": None,       # e.g. s3://my-research-bucket/model-weights; None = no S3 storage
+        "local_dir": "auto",  # auto = SageMaker folder that survives restarts, else ~/.cache/huggingface
+    },
+    # Used by make_annotation_task.py, not by the classification suite
+    "annotation": {
+        "predictions": "results/predictions.csv",
+        "model": "kev",
+        "model_family": "Kev",
+        "model_size": None,          # e.g. "9B"; None = read from the predictions' model_version
+        "evaluation_level": "Silver",
+        "project_name": "Jev RFE Project",
+        "documents_s3_uri": "s3://data-team-shared/jev-research-beta/echo-report-sample/echo_sample_11_11_2026.parquet",
+        "document_id_column": "DH_DOCUMENT_ID",
+        "document_text_column": "DOCUMENT_TEXT",
+        "s3_bucket": "data-team-shared",
+        "config_prefix": "abstraction/abstraction_labeling_configs/",
+        "labelling_prefix": None,    # None = abstraction/dandelion/jev_rfe/<family>_<size>_<level>/ann/
+        "shuffle_seed": None,
+        "overwrite": False,
+        "dry_run": False,
     },
     "logging": {"verbose": True},
 }
@@ -88,6 +113,18 @@ def load_config(path: str | Path) -> dict:
     bad = set(cfg["test"]["models"]) - VALID_MODELS
     if bad:
         raise ValueError(f"Unknown models {sorted(bad)}; choose from {sorted(VALID_MODELS)}")
+    s3 = cfg["weights"]["s3_uri"]
+    if s3 and not str(s3).startswith("s3://"):
+        raise ValueError(f"weights.s3_uri must start with s3://, got {s3!r}")
+    level = cfg["annotation"]["evaluation_level"]
+    if level not in {"Bronze", "Silver", "Gold"}:
+        raise ValueError(f"annotation.evaluation_level must be Bronze, Silver or Gold, got {level!r}")
+    n_runs = cfg["test"]["n_runs"]
+    if not isinstance(n_runs, int) or n_runs < 1:
+        raise ValueError(f"test.n_runs must be a whole number of at least 1, got {n_runs!r}")
+    baseline = cfg["test"]["baseline"]
+    if baseline and not Path(baseline).is_file():
+        raise ValueError(f"test.baseline file not found: {baseline}")
 
     cfg["config_path"] = str(path.resolve())
     return cfg
